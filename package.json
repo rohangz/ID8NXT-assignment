@@ -1,0 +1,40 @@
+{
+  "name": "field-visits",
+  "description": "Offline field visit log for Android and iOS",
+  "license": "0BSD",
+  "version": "0.1.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.16.0",
+    "expo": "~58.1.4",
+    "expo-sqlite": "~58.0.19",
+    "expo-status-bar": "~58.0.6",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-redux": "^9.3.1"
+  },
+  "devDependencies": {
+    "@testing-library/react-native": "^14",
+    "@types/jest": "^30",
+    "@types/react": "~19.3.0",
+    "eslint": "^9.39.0",
+    "eslint-config-expo": "~58.0.4",
+    "jest": "^30",
+    "jest-expo": "~58.0.17",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "start": "expo start",
+    "android": "expo start --android",
+    "ios": "expo start --ios",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "jest --runInBand",
+    "typecheck": "tsc --noEmit",
+    "build": "expo export --platform android --platform ios"
+  },
+  "jest": {
+    "preset": "jest-expo"
+  },
+  "private": true
+}
