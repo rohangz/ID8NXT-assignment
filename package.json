@@ -44,10 +44,14 @@
     "server": "node server/index.mts",
     "dev": "concurrently -k \"npm run server\" \"npm start\"",
     "dev:ios": "concurrently -k \"npm run server\" \"npm run ios\"",
-    "dev:android": "concurrently -k \"npm run server\" \"npm run android\""
+    "dev:android": "concurrently -k \"npm run server\" \"npm run android\"",
+    "dev:all": "node scripts/start-all.mjs"
   },
   "jest": {
-    "preset": "jest-expo"
+    "preset": "jest-expo",
+    "transformIgnorePatterns": [
+      "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|react-native-svg|react-redux|@reduxjs/toolkit|redux|reselect|immer)"
+    ]
   },
   "private": true
 }

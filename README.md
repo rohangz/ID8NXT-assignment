@@ -4,7 +4,17 @@ Log shop visits on Android and iOS even without signal. Saving writes to SQLite 
 
 ## Run locally
 
-Use Node 24, npm and Expo Go for SDK 58. Start an Android emulator or iOS simulator first. From a fresh checkout, run `npm ci && npm run dev` to start Metro and the persistent Node API together. Open the project in Expo Go. To launch directly on a running simulator, use `npm run dev:ios` or `npm run dev:android` after installing dependencies.
+Use Node 24 and npm. Create at least one Android virtual device in Android Studio or an iPhone simulator in Xcode. Then run one command from the project folder:
+
+```bash
+npm run dev:all
+```
+
+It installs dependencies on the first run and starts the API and its database on port 3030. It boots an Android emulator and an iPhone simulator, or reuses ones already running, then opens the app on both in Expo Go and installs Expo Go if it is missing. Allow location on each phone when asked. Leave the terminal open; **Ctrl+C** stops the API and Metro, and the virtual phones stay open. A platform without a virtual device is skipped.
+
+To choose which virtual phones boot, set `FIELD_VISITS_AVD` to an Android virtual device name from `emulator -list-avds` or `FIELD_VISITS_SIMULATOR` to an iPhone simulator name, for example `FIELD_VISITS_SIMULATOR="iPhone 17 Pro" npm run dev:all`.
+
+To launch on phones that are already running, use `npm run dev` and open the project in Expo Go, or `npm run dev:ios` or `npm run dev:android`.
 
 For separate terminals, use `npm run server` and `npm start`. Press `a` for Android or `i` for iOS in the Metro terminal. Separate terminals make it easy to stop and restart only the server.
 

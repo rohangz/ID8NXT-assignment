@@ -81,11 +81,19 @@ async function readBody(req: IncomingMessage) {
   return body;
 }
 
-createServer(async (req, res) => {
+export const server = createServer(async (req, res) => {
   const reply = (status: number, body: object) => {
     res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(body));
   };
+  if (req.method === 'GET' && req.url === '/health') {
+    try {
+      db.prepare('SELECT id FROM visits LIMIT 1').get();
+      return reply(200, { status: 'ready' });
+    } catch {
+      return reply(503, { status: 'unavailable' });
+    }
+  }
   if (req.method === 'GET' && req.url === '/api/v1/visits') {
     try {
       const visits = list.all().map(row => {
@@ -117,3 +125,5 @@ createServer(async (req, res) => {
 }).listen(Number(process.env.PORT || 3030), '127.0.0.1', () => {
   console.log('Visit API listening on localhost port', process.env.PORT || 3030);
 });
+
+server.once('close', () => db.close());
