@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, FlatList, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { BrandMark, Button, SyncBadge } from '../design/components';
 import { colors, radius, space, type } from '../design/theme';
 import { outcomes, type Visit } from '../features/visits/visit';
 import { loadVisits } from '../features/visits/visitsThunks';
 import { useAppDispatch, useAppSelector } from '../store/store';
 import { LocationPermission, type LocationAccess } from '../location/LocationPermission';
+import type { useVisitSync } from '../sync/useVisitSync';
 import { ShopIllustration } from './ShopIllustration';
 
 function VisitCard({ visit }: { visit: Visit }) {
@@ -31,7 +32,13 @@ function VisitCard({ visit }: { visit: Visit }) {
   );
 }
 
-export function TodayScreen({ onLog, permission }: { onLog: () => void; permission: LocationAccess }) {
+type TodayProps = {
+  onLog: () => void;
+  permission: LocationAccess;
+  sync: ReturnType<typeof useVisitSync>;
+};
+
+export function TodayScreen({ onLog, permission, sync }: TodayProps) {
   const [today, setToday] = useState(() => new Date());
   const dispatch = useAppDispatch();
   const { items, loadState } = useAppSelector(state => state.visits);
@@ -56,11 +63,23 @@ export function TodayScreen({ onLog, permission }: { onLog: () => void; permissi
       <View style={styles.brand}>
         <BrandMark />
         <Text style={type.label}>Field Visits</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ busy: sync.busy, disabled: sync.busy }}
+          style={styles.sync}
+          disabled={sync.busy}
+          onPress={() => sync.run(true)}
+        >
+          <Text style={type.label}>{sync.busy ? 'Syncing…' : 'Sync now'}</Text>
+        </Pressable>
       </View>
       <Text accessibilityRole="header" style={type.title}>Today’s visits</Text>
       <Text style={type.body}>
         {today.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}
       </Text>
+      {sync.message ? (
+        <Text accessibilityLiveRegion="polite" style={type.caption}>{sync.message}</Text>
+      ) : null}
       {loadState === 'error' ? (
         <View style={styles.empty}>
           <Text accessibilityRole="alert" style={type.body}>Couldn’t load visits from this phone.</Text>
@@ -71,6 +90,8 @@ export function TodayScreen({ onLog, permission }: { onLog: () => void; permissi
       ) : (
         <FlatList
           data={items}
+          refreshing={sync.busy}
+          onRefresh={() => sync.run(true)}
           focusable={false}
           contentContainerStyle={styles.content}
           renderItem={({ item }) => <VisitCard visit={item} />}
@@ -96,6 +117,10 @@ const styles = StyleSheet.create({
   screen: { flex: 1, paddingHorizontal: space.xl, paddingTop: space.lg, gap: space.xs },
   content: { flexGrow: 1, paddingVertical: space.lg, gap: space.md },
   brand: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginBottom: space.lg },
+  sync: {
+    marginLeft: 'auto', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.lg,
+    backgroundColor: colors.tint, borderRadius: radius.pill,
+  },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md },
   hint: { textAlign: 'center', maxWidth: 255 },
   footer: { paddingVertical: space.lg, borderTopWidth: 1, borderColor: colors.line },

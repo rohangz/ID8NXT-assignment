@@ -14,7 +14,13 @@ import { useAppDispatch, useAppSelector } from '../store/store';
 
 const choices = Object.keys(outcomes) as Outcome[];
 
-export function LogVisitScreen({ onBack, permission }: { onBack: () => void; permission: LocationAccess }) {
+type LogVisitProps = {
+  onBack: () => void;
+  onSaved: () => void;
+  permission: LocationAccess;
+};
+
+export function LogVisitScreen({ onBack, onSaved, permission }: LogVisitProps) {
   const dispatch = useAppDispatch();
   const { saving, saveFailed } = useAppSelector(state => state.visits);
   const [shopName, setShopName] = useState('');
@@ -47,7 +53,10 @@ export function LogVisitScreen({ onBack, permission }: { onBack: () => void; per
       }
       setLocating(false);
       const result = await dispatch(saveVisit({ shopName, outcome, note, location }));
-      if (saveVisit.fulfilled.match(result)) onBack();
+      if (saveVisit.fulfilled.match(result)) {
+        onBack();
+        onSaved();
+      }
     } finally {
       inFlight.current = false;
       setLocating(false);

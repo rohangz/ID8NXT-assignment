@@ -1,36 +1,41 @@
 # Field Visits
 
-Field agents can log shop visits on Android or iOS without a network connection. SQLite saves each visit on the device. Today’s list shows the newest first and refreshes at local midnight and when the app returns to the foreground.
+Log shop visits on Android and iOS even without signal. Saving writes to SQLite on the phone. The Today screen shows local visits in reverse chronological order with a sync badge on each one.
 
-## Run
+## Run locally
 
-Use Node 24 and npm. From a fresh checkout, run `npm ci && npm start`. Press `a` for an Android emulator or `i` for an iOS simulator on macOS. Use Expo Go for SDK 58.
+Use Node 24, npm and Expo Go for SDK 58. Start an Android emulator or iOS simulator first. From a fresh checkout, run `npm ci && npm run dev` to start Metro and the persistent Node API together. Open the project in Expo Go. To launch directly on a running simulator, use `npm run dev:ios` or `npm run dev:android` after installing dependencies.
 
-After installation, `npm start` starts Metro. To open both running devices together, use `npm start -- --android --ios`.
+For separate terminals, use `npm run server` and `npm start`. Press `a` for Android or `i` for iOS in the Metro terminal. Separate terminals make it easy to stop and restart only the server.
 
-## Check
+The API listens on the host's loopback interface on port 3030. The iOS simulator uses `127.0.0.1` and the Android emulator uses `10.0.2.2`. For a different host, set `EXPO_PUBLIC_VISITS_API` to a reachable API origin and restart Metro. Use fictional data with this local demo.
 
-- `npm run lint` checks the source with ESLint.
-- `npm run typecheck` checks strict TypeScript.
-- `npm test` checks sync badge labels with Jest and React Native Testing Library.
-- `npm run build` exports the Android and iOS JavaScript bundles to `dist/`.
+## Try the field workflow
 
-## Try it offline
+1. Allow foreground location on the first screen. If denied, existing visits remain readable. Use **Allow location** or **Open settings** to enable logging.
+2. After the app has loaded, disconnect the device. Log a shop name and outcome. Only **Other** requires a note. Saving waits up to 12 seconds for a location fix. If unavailable, retry or save without coordinates.
+3. Confirm the visit appears as **Pending sync**. Reconnect with the API running. The badge should change to **Synced** without another tap.
+4. Stop the API but leave the device connected. Save another visit. Restart the API and tap **Sync now** to bypass the retry delay, or wait for the automatic retry.
+5. Pull down on Today to upload pending visits and retrieve the latest records for this installation. Restart the app to check persistence. Expo Go may need Metro to reload its development bundle.
 
-1. Open the app in Expo Go and grant foreground location access. If you decline, you can still read saved visits. Use **Allow location** or **Open settings** to enable logging.
-2. Disconnect from the network. Tap **Log a visit**, enter a shop name, choose an outcome and save. Only **Other** requires a note. Saving automatically requests a location fix. If that fails, retry or choose **Save without location**.
-3. Check that the visit appears with **Pending sync**. Reload the app and confirm the visit remains. Expo Go may need Metro to reload the development bundle. A standalone build would remove that runtime dependency.
+## Sync design
 
-## Location
+- The visit UUID, timestamps, coordinates and retry state are stored locally. Redux Toolkit reads from SQLite after launch, save and sync. Today uses local day boundaries. Uploads include older days.
+- NetInfo triggers a sync on reconnect. Launch, foreground resume and saves also check for due uploads. Transient failures retry with exponential backoff starting at five seconds, capped at five minutes, with up to 20% jitter. Retry deadlines survive restarts. Offline time does not consume attempts.
+- **Sync now**, pull-to-refresh and reconnect retry pending uploads immediately and then download this device's visits. Pending and failed local rows are protected during merge. Permanent rejections show **Needs attention** and stay on the phone.
+- A single worker handles foreground and background uploads. Expo Background Task requests a 15-minute minimum interval. The OS controls actual timing. Expo Go supports the foreground flow. A native build is required to exercise scheduled tasks, including a physical iPhone for iOS.
+- Location is requested only during save, with no background tracking. The app accepts a fix up to 30 seconds old. Expo Go supplies its own permission text.
 
-The app asks for foreground permission on the first screen. Expo Go displays its own permission message. Standalone builds use the description in app.json. The app requests no background access.
+## Local server
 
-Saving accepts a location fix up to 30 seconds old and stops waiting after 12 seconds. Both coordinates are stored in SQLite with the visit. Simulators may need a simulated position. For iOS, choose a location in Simulator under Features → Location. For Android, use the emulator’s Extended Controls → Location.
+Node's built-in SQLite stores the database at `~/.field-visits/server.sqlite`. Set `VISITS_DATA_DIR` to change the directory. Restarting the API preserves visits and shop ownership.
 
-## Storage
+`PUT /api/v1/visits/:id` creates or updates a visit. Identical retries return the original acknowledgement. The phone marks a row synced only when the server confirms the same UUID and update timestamp. `GET /api/v1/visits` uses the installation ID in the `X-Device-Id` header and returns the latest versions for that device.
 
-The repository uses parameterized SQLite queries. A Redux Toolkit thunk waits for the local insert before the form closes. The phone generates the UUID and stores timestamps in milliseconds since the Unix epoch. Latitude and longitude must be supplied together or both left null. The schema tracks retry attempts and sync status for future uploads.
+One agent uses one installation. The first successful upload claims a shop using its trimmed, case-insensitive name. The same device can visit many shops and record multiple visits per shop. The backend rejects a different device claiming the same shop. Installation IDs are a demo identity mechanism, with no account authentication. Reinstalling may create a new identity.
 
-## Next
+## Checks and next steps
 
-Add a server that accepts repeated uploads by visit ID, then retry transient failures with exponential backoff while online. All visits currently stay pending. A visit saved without coordinates currently keeps them null. Adding a location later would require an edit flow.
+Run `npm run lint`, `npm run typecheck`, `npm test` and `npm run build`. Jest currently covers the badge component. The build exports both mobile bundles.
+
+Before deployment, I would use authenticated accounts and stable shop IDs so shops with identical names remain distinct and agents can replace phones. I would also add incremental downloads and an interface for reviewing rejected visits.
