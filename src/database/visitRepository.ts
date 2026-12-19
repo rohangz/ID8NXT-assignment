@@ -14,22 +14,21 @@ export async function insertVisit(draft: VisitDraft): Promise<Visit> {
     longitude: draft.location?.longitude ?? null,
     visitedAt: now,
     createdAt: now,
-    updatedAt: now,
     syncedAt: null,
     syncStatus: 'PENDING',
   };
   await db.runAsync(
     `INSERT INTO visits
-       (id, shop_name, outcome, note, latitude, longitude, visited_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (id, shop_name, outcome, note, latitude, longitude, visited_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     visit.id, visit.shopName, visit.outcome, visit.note, visit.latitude,
-    visit.longitude, visit.visitedAt, visit.createdAt, visit.updatedAt,
+    visit.longitude, visit.visitedAt, visit.createdAt,
   );
   return visit;
 }
 
 const visitColumns = `id, shop_name AS shopName, outcome, note, latitude, longitude,
-  visited_at AS visitedAt, created_at AS createdAt, sync_status AS syncStatus, synced_at AS syncedAt, updated_at AS updatedAt`;
+  visited_at AS visitedAt, created_at AS createdAt, sync_status AS syncStatus, synced_at AS syncedAt`;
 
 export async function listVisitsForDay(timestamp: number): Promise<Visit[]> {
   const start = new Date(timestamp);
@@ -74,7 +73,7 @@ export async function acknowledgeVisit(visit: PendingVisit, syncedAt: number) {
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE visits SET sync_status = 'SYNCED', synced_at = ?, last_error = NULL,
-       next_retry_at = NULL WHERE id = ? AND updated_at = ? AND synced_at IS NULL`, syncedAt, visit.id, visit.updatedAt,
+       next_retry_at = NULL WHERE id = ? AND sync_status = 'PENDING' AND synced_at IS NULL`, syncedAt, visit.id,
   );
 }
 
@@ -82,8 +81,8 @@ export async function recordFailure(visit: PendingVisit, error: string, nextRetr
   const db = await getDatabase();
   await db.runAsync(
     `UPDATE visits SET sync_status = ?, retry_count = retry_count + 1,
-       last_error = ?, next_retry_at = ? WHERE id = ? AND updated_at = ? AND synced_at IS NULL`,
-    nextRetryAt === null ? 'FAILED' : 'PENDING', error, nextRetryAt, visit.id, visit.updatedAt,
+       last_error = ?, next_retry_at = ? WHERE id = ? AND sync_status = 'PENDING' AND synced_at IS NULL`,
+    nextRetryAt === null ? 'FAILED' : 'PENDING', error, nextRetryAt, visit.id,
   );
 }
 
@@ -96,7 +95,6 @@ export async function installationId() {
 }
 
 export type RemoteVisit = Omit<Visit, 'syncStatus' | 'syncedAt'> & {
-  deviceId: string;
   syncedAt: number;
 };
 
@@ -104,20 +102,16 @@ export async function mergeRemoteVisits(visits: RemoteVisit[]) {
   if (!visits.length) return false;
   const db = await getDatabase();
   let changed = false;
-  // Check the version and pending status at write time, even if an edit raced the download.
+  // An existing UUID always wins, including a local upload still awaiting acknowledgement.
   await db.withExclusiveTransactionAsync(async transaction => {
     for (const visit of visits) {
       const result = await transaction.runAsync(
         `INSERT INTO visits (id, shop_name, outcome, note, latitude, longitude, visited_at,
-             created_at, updated_at, sync_status, synced_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED', ?)
-         ON CONFLICT(id) DO UPDATE SET
-           shop_name = excluded.shop_name, outcome = excluded.outcome, note = excluded.note,
-           latitude = excluded.latitude, longitude = excluded.longitude, visited_at = excluded.visited_at,
-           updated_at = excluded.updated_at, synced_at = excluded.synced_at
-         WHERE visits.sync_status = 'SYNCED' AND visits.updated_at < excluded.updated_at`,
+             created_at, sync_status, synced_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'SYNCED', ?)
+         ON CONFLICT(id) DO NOTHING`,
         visit.id, visit.shopName, visit.outcome, visit.note, visit.latitude, visit.longitude,
-        visit.visitedAt, visit.createdAt, visit.updatedAt, visit.syncedAt,
+        visit.visitedAt, visit.createdAt, visit.syncedAt,
       );
       if (result.changes) changed = true;
     }

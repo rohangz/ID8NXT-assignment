@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 import { loadVisits } from '../features/visits/visitsThunks';
 import { store } from '../store/store';
 import { registerBackgroundSync } from './background';
-import { online, syncVisits } from './syncVisits';
+import { online, syncVisits, type SyncMode } from './syncVisits';
 
 export function useVisitSync() {
   const [busy, setBusy] = useState(false);
@@ -13,13 +13,13 @@ export function useVisitSync() {
   const active = useRef(true);
   const generation = useRef(0);
 
-  const run = useCallback(async function run(force = false) {
+  const run = useCallback(async function run(mode: SyncMode = 'due') {
     if (!active.current) return;
     const current = ++generation.current;
     clearTimeout(timer.current);
     setBusy(true);
     try {
-      const { connected, changed, pullFailed, queue } = await syncVisits(force);
+      const { connected, changed, pullFailed, queue } = await syncVisits(mode);
       if (current !== generation.current || !active.current) return;
       if (changed) void store.dispatch(loadVisits(Date.now()));
       const pending = queue?.pending ?? 0;
@@ -30,7 +30,7 @@ export function useVisitSync() {
         pending > 0 && `${pending} pending`,
         failed > 0 && `${failed} ${failed === 1 ? 'needs' : 'need'} attention`,
       ].filter(Boolean).join(' · ');
-      setMessage(summary || (force || changed ? 'All visits synced' : ''));
+      setMessage(summary || (mode === 'immediate' || changed ? 'All visits synced' : ''));
       if (connected && queue?.next != null) {
         const delay = Math.min(2147483647, Math.max(500, queue.next - Date.now()));
         timer.current = setTimeout(run, delay);
@@ -50,7 +50,7 @@ export function useVisitSync() {
     const unsubscribe = NetInfo.addEventListener(state => {
       const connected = online(state);
       const restored = wasOnline === false && connected;
-      if (connected !== wasOnline && active.current) void run(restored);
+      if (connected !== wasOnline && active.current) void run(restored ? 'immediate' : 'refresh');
       wasOnline = connected;
     });
     const appState = AppState.addEventListener('change', state => {
@@ -59,7 +59,7 @@ export function useVisitSync() {
         clearTimeout(timer.current);
         return;
       }
-      void NetInfo.refresh().then(() => run()).catch(() => run());
+      void NetInfo.refresh().then(() => run('refresh')).catch(() => run('refresh'));
     });
     void registerBackgroundSync().catch(() => {
       console.warn('Background sync unavailable. Foreground sync is still active.');

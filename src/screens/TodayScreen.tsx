@@ -68,7 +68,7 @@ export function TodayScreen({ onLog, permission, sync }: TodayProps) {
           accessibilityState={{ busy: sync.busy, disabled: sync.busy }}
           style={styles.sync}
           disabled={sync.busy}
-          onPress={() => sync.run(true)}
+          onPress={() => sync.run('immediate')}
         >
           <Text style={type.label}>{sync.busy ? 'Syncing…' : 'Sync now'}</Text>
         </Pressable>
@@ -91,7 +91,7 @@ export function TodayScreen({ onLog, permission, sync }: TodayProps) {
         <FlatList
           data={items}
           refreshing={sync.busy}
-          onRefresh={() => sync.run(true)}
+          onRefresh={() => sync.run('immediate')}
           focusable={false}
           contentContainerStyle={styles.content}
           renderItem={({ item }) => <VisitCard visit={item} />}

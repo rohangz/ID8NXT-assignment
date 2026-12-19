@@ -22,7 +22,7 @@ function retryTime(attempt: number, retryAfter: string | null) {
 }
 
 async function upload(visit: PendingVisit, deviceId: string) {
-  const { id, shopName, outcome, note, latitude, longitude, visitedAt, createdAt, updatedAt } = visit;
+  const { id, shopName, outcome, note, latitude, longitude, visitedAt, createdAt } = visit;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -30,10 +30,10 @@ async function upload(visit: PendingVisit, deviceId: string) {
       method: 'PUT',
       signal: controller.signal,
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, deviceId, shopName, outcome, note, latitude, longitude, visitedAt, createdAt, updatedAt }),
+      body: JSON.stringify({ id, deviceId, shopName, outcome, note, latitude, longitude, visitedAt, createdAt }),
     });
     const body = await response.json().catch(() => null);
-    if (response.ok && body?.id === id && body.updatedAt === updatedAt && Number.isSafeInteger(body.syncedAt) && body.syncedAt > 0) {
+    if (response.ok && body?.id === id && Number.isSafeInteger(body.syncedAt) && body.syncedAt > 0) {
       return { syncedAt: body.syncedAt as number };
     }
     const permanent = [400, 409, 413, 422].includes(response.status);
@@ -48,19 +48,17 @@ async function upload(visit: PendingVisit, deviceId: string) {
   }
 }
 
-async function pullVisits(deviceId: string) {
+async function pullVisits() {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const response = await fetch(`${api}/api/v1/visits`, {
-      headers: { 'X-Device-Id': deviceId },
       signal: controller.signal,
     });
     if (!response.ok) throw new Error('Download failed');
     const { visits } = await response.json();
     if (!Array.isArray(visits) || !visits.every((v: RemoteVisit) =>
-      v.deviceId === deviceId && typeof v.id === 'string' &&
-      Number.isSafeInteger(v.updatedAt) && Number.isSafeInteger(v.syncedAt))) {
+      typeof v.id === 'string' && Number.isSafeInteger(v.syncedAt))) {
       throw new Error('Unexpected visit data');
     }
     return await mergeRemoteVisits(visits);
@@ -69,13 +67,15 @@ async function pullVisits(deviceId: string) {
   }
 }
 
-async function drain(force: boolean) {
+export type SyncMode = 'due' | 'refresh' | 'immediate';
+
+async function drain(mode: SyncMode) {
   let connected = online(await NetInfo.fetch());
   let changed = false;
   let pullFailed = false;
   if (connected) {
-    const visits = await pendingVisits(Date.now(), force);
-    const deviceId = visits.length || force ? await installationId() : '';
+    const visits = await pendingVisits(Date.now(), mode === 'immediate');
+    const deviceId = visits.length ? await installationId() : '';
     for (const visit of visits) {
       connected = online(await NetInfo.fetch());
       if (!connected) break;
@@ -89,9 +89,9 @@ async function drain(force: boolean) {
       }
       changed = true;
     }
-    if (connected && force) {
+    if (connected && mode !== 'due') {
       try {
-        changed = await pullVisits(deviceId) || changed;
+        changed = await pullVisits() || changed;
       } catch {
         pullFailed = true;
       }
@@ -102,30 +102,34 @@ async function drain(force: boolean) {
 
 // Foreground and OS tasks share one worker. Recheck if a save arrived mid-upload.
 let running: Promise<Awaited<ReturnType<typeof drain>>> | undefined;
-let repeat = false;
-let forceNext = false;
+let queued: SyncMode | undefined;
 
-export function syncVisits(force = false) {
-  forceNext ||= force;
-  if (running) {
-    repeat = true;
+async function runQueue(mode: SyncMode) {
+  let changed = false;
+  let pullFailed = false;
+  try {
+    while (true) {
+      const result = await drain(mode);
+      changed ||= result.changed;
+      if (mode !== 'due') pullFailed = result.pullFailed;
+      if (!queued) return { ...result, changed, pullFailed };
+      mode = queued;
+      queued = undefined;
+    }
+  } finally {
+    queued = undefined;
+    running = undefined;
+  }
+}
+
+export function syncVisits(mode: SyncMode = 'due') {
+  if (!running) {
+    running = runQueue(mode);
     return running;
   }
-  running = (async () => {
-    let changed = false;
-    let pullFailed = false;
-    try {
-      do {
-        const immediate = forceNext;
-        repeat = forceNext = false;
-        const result = await drain(immediate);
-        changed ||= result.changed;
-        if (immediate) pullFailed = result.pullFailed;
-        if (!repeat) return { ...result, changed, pullFailed };
-      } while (true);
-    } finally {
-      running = undefined;
-    }
-  })();
+  // A routine retry must never downgrade a queued manual refresh.
+  if (!queued || mode === 'immediate' || (mode === 'refresh' && queued === 'due')) {
+    queued = mode;
+  }
   return running;
 }

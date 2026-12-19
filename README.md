@@ -16,13 +16,13 @@ The API listens on the host's loopback interface on port 3030. The iOS simulator
 2. After the app has loaded, disconnect the device. Log a shop name and outcome. Only **Other** requires a note. Saving waits up to 12 seconds for a location fix. If unavailable, retry or save without coordinates.
 3. Confirm the visit appears as **Pending sync**. Reconnect with the API running. The badge should change to **Synced** without another tap.
 4. Stop the API but leave the device connected. Save another visit. Restart the API and tap **Sync now** to bypass the retry delay, or wait for the automatic retry.
-5. Pull down on Today to upload pending visits and retrieve the latest records for this installation. Restart the app to check persistence. Expo Go may need Metro to reload its development bundle.
+5. Pull down on Today to upload pending visits and retrieve missing visits from all devices on the shared demo account. Restart the app to check persistence. Expo Go may need Metro to reload its development bundle.
 
 ## Sync design
 
 - The visit UUID, timestamps, coordinates and retry state are stored locally. Redux Toolkit reads from SQLite after launch, save and sync. Today uses local day boundaries. Uploads include older days.
-- NetInfo triggers a sync on reconnect. Launch, foreground resume and saves also check for due uploads. Transient failures retry with exponential backoff starting at five seconds, capped at five minutes, with up to 20% jitter. Retry deadlines survive restarts. Offline time does not consume attempts.
-- **Sync now**, pull-to-refresh and reconnect retry pending uploads immediately and then download this device's visits. Pending and failed local rows are protected during merge. Permanent rejections show **Needs attention** and stay on the phone.
+- NetInfo triggers a sync on reconnect. Launch and foreground resume check for due uploads and fetch missing visits. Saving also triggers an upload check. Transient failures retry with exponential backoff starting at five seconds, capped at five minutes, with up to 20% jitter. Retry deadlines survive restarts. Offline time does not consume attempts.
+- **Sync now**, pull-to-refresh and reconnect retry pending uploads immediately and then download the shared visit list. Only missing UUIDs are inserted. Refresh never replaces an existing local visit. Permanent rejections show **Needs attention** and stay on the phone.
 - A single worker handles foreground and background uploads. Expo Background Task requests a 15-minute minimum interval. The OS controls actual timing. Expo Go supports the foreground flow. A native build is required to exercise scheduled tasks, including a physical iPhone for iOS.
 - Location is requested only during save, with no background tracking. The app accepts a fix up to 30 seconds old. Expo Go supplies its own permission text.
 
@@ -30,9 +30,9 @@ The API listens on the host's loopback interface on port 3030. The iOS simulator
 
 Node's built-in SQLite stores the database at `~/.field-visits/server.sqlite`. Set `VISITS_DATA_DIR` to change the directory. Restarting the API preserves visits and shop ownership.
 
-`PUT /api/v1/visits/:id` creates or updates a visit. Identical retries return the original acknowledgement. The phone marks a row synced only when the server confirms the same UUID and update timestamp. `GET /api/v1/visits` uses the installation ID in the `X-Device-Id` header and returns the latest versions for that device.
+`PUT /api/v1/visits/:id` adds an immutable visit. Identical retries return the original acknowledgement and timestamp. Reusing an ID with different content returns HTTP 409. Each return trip gets a fresh UUID. `GET /api/v1/visits` returns all visits in this single-account demo without exposing installation IDs.
 
-One agent uses one installation. The first successful upload claims a shop using its trimmed, case-insensitive name. The same device can visit many shops and record multiple visits per shop. The backend rejects a different device claiming the same shop. Installation IDs are a demo identity mechanism, with no account authentication. Reinstalling may create a new identity.
+Android and iOS share read access to one demo account. The first successful upload claims a shop using its trimmed, case-insensitive name. The same device can visit many shops and record multiple visits per shop. The backend rejects a different device claiming the same shop. Installation IDs are a demo identity mechanism, with no account authentication. Reinstalling may create a new identity.
 
 ## Checks and next steps
 

@@ -18,52 +18,43 @@ db.exec(`
 
 const claim = db.prepare('INSERT OR IGNORE INTO shops VALUES (?, ?)');
 const owner = db.prepare('SELECT device_id FROM shops WHERE shop_key = ?');
-const list = db.prepare(`SELECT payload, synced_at FROM visits JOIN shops USING (shop_key)
-  WHERE device_id = ? ORDER BY synced_at DESC`);
+// All installations share the demo account. Shop ownership applies only to writes.
+const list = db.prepare('SELECT payload, synced_at FROM visits ORDER BY synced_at DESC');
 const existing = db.prepare('SELECT payload, synced_at FROM visits WHERE id = ?');
-const upsert = db.prepare(`INSERT INTO visits VALUES (?, ?, ?, ?)
-  ON CONFLICT(id) DO UPDATE SET payload = excluded.payload,
-    shop_key = excluded.shop_key, synced_at = excluded.synced_at`);
+const insert = db.prepare('INSERT INTO visits (id, shop_key, payload, synced_at) VALUES (?, ?, ?, ?)');
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 function parseVisit(id: string, body: string) {
   const data = JSON.parse(body);
   if (!data || typeof data !== 'object') return;
-  const { deviceId, shopName, outcome, note, latitude, longitude, createdAt, visitedAt, updatedAt } = data;
+  const { deviceId, shopName, outcome, note, latitude, longitude, createdAt, visitedAt } = data;
   if (id !== data.id || !uuid.test(id) || typeof deviceId !== 'string' || !uuid.test(deviceId)
     || typeof shopName !== 'string' || !shopName.trim()
     || typeof outcome !== 'string' || !Object.hasOwn(outcomes, outcome)
     || (note !== null && typeof note !== 'string') || (outcome === 'OTHER' && !note?.trim())
-    || !Number.isSafeInteger(updatedAt) || updatedAt < createdAt
     || !Number.isSafeInteger(createdAt) || !Number.isSafeInteger(visitedAt)) return;
   const noLocation = latitude === null && longitude === null;
   if (!noLocation && !(Number.isFinite(latitude) && Math.abs(latitude) <= 90
     && Number.isFinite(longitude) && Math.abs(longitude) <= 180)) return;
   return {
-    deviceId, updatedAt, key: shopName.trim().toLowerCase(),
-    payload: JSON.stringify({ id, deviceId, shopName, outcome, note, latitude, longitude, createdAt, visitedAt, updatedAt }),
+    deviceId, key: shopName.trim().toLowerCase(),
+    payload: JSON.stringify({ id, deviceId, shopName, outcome, note, latitude, longitude, createdAt, visitedAt }),
   };
 }
 
 function save(id: string, visit: NonNullable<ReturnType<typeof parseVisit>>) {
-  const { deviceId, key, payload, updatedAt } = visit;
+  const { deviceId, key, payload } = visit;
   // Synchronous transaction keeps first ownership and the first visit atomic.
   db.exec('BEGIN IMMEDIATE');
   try {
     const previous = existing.get(id);
     if (previous) {
-      const stored = JSON.parse(String(previous.payload));
-      const version = stored.updatedAt ?? stored.createdAt;
-      if (stored.deviceId !== deviceId || version > updatedAt) {
-        db.exec('ROLLBACK');
-        return { status: 409, body: { error: 'STALE_OR_FOREIGN_VISIT' } };
-      }
-      if (version === updatedAt) {
-        db.exec('ROLLBACK');
-        return JSON.stringify({ ...stored, updatedAt: version }) === payload
-          ? { status: 200, body: { id, updatedAt, syncedAt: previous.synced_at } }
-          : { status: 409, body: { error: 'ID_CONFLICT' } };
-      }
+      db.exec('ROLLBACK');
+      // Older demo rows may contain an update timestamp. Compare only immutable fields.
+      const stored = parseVisit(id, String(previous.payload));
+      return stored?.payload === payload
+        ? { status: 200, body: { id, syncedAt: previous.synced_at } }
+        : { status: 409, body: { error: 'ID_CONFLICT' } };
     }
     claim.run(key, deviceId);
     if (owner.get(key)?.device_id !== deviceId) {
@@ -71,9 +62,9 @@ function save(id: string, visit: NonNullable<ReturnType<typeof parseVisit>>) {
       return { status: 409, body: { error: 'SHOP_CLAIMED' } };
     }
     const syncedAt = Date.now();
-    upsert.run(id, key, payload, syncedAt);
+    insert.run(id, key, payload, syncedAt);
     db.exec('COMMIT');
-    return { status: previous ? 200 : 201, body: { id, updatedAt, syncedAt } };
+    return { status: 201, body: { id, syncedAt } };
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -96,12 +87,11 @@ createServer(async (req, res) => {
     res.end(JSON.stringify(body));
   };
   if (req.method === 'GET' && req.url === '/api/v1/visits') {
-    const deviceId = req.headers['x-device-id'];
-    if (typeof deviceId !== 'string' || !uuid.test(deviceId)) return reply(400, { error: 'INVALID_DEVICE' });
     try {
-      const visits = list.all(deviceId).map(row => {
-        const visit = JSON.parse(String(row.payload));
-        return { ...visit, updatedAt: visit.updatedAt ?? visit.createdAt, syncedAt: row.synced_at };
+      const visits = list.all().map(row => {
+        const { id, shopName, outcome, note, latitude, longitude, visitedAt, createdAt } =
+          JSON.parse(String(row.payload));
+        return { id, shopName, outcome, note, latitude, longitude, visitedAt, createdAt, syncedAt: row.synced_at };
       });
       return reply(200, { visits });
     } catch {

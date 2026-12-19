@@ -41,28 +41,10 @@ async function openDatabase() {
         `);
       });
     }
-    if (version && version.user_version < 3) {
+    if (version && version.user_version < 5) {
+      // Versions 3 and 4 briefly supported editable visits. Keep all existing rows.
       await db.withTransactionAsync(async () => {
-        await db.execAsync(`
-          ALTER TABLE visits ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
-          UPDATE visits SET updated_at = created_at;
-          PRAGMA user_version = 3;
-        `);
-      });
-    }
-    if (version && version.user_version < 4) {
-      await db.withTransactionAsync(async () => {
-        await db.execAsync(`
-          DROP TRIGGER IF EXISTS visit_edited;
-          -- Only business edits create a new upload. Acknowledgements never queue themselves.
-          CREATE TRIGGER visit_edited AFTER UPDATE OF shop_name, outcome, note, latitude, longitude, visited_at
-          ON visits WHEN NEW.updated_at = OLD.updated_at BEGIN
-            UPDATE visits SET updated_at = max(OLD.updated_at + 1, CAST(unixepoch('subsec') * 1000 AS INTEGER)),
-              sync_status = 'PENDING', synced_at = NULL, retry_count = 0,
-              next_retry_at = NULL, last_error = NULL WHERE id = NEW.id;
-          END;
-          PRAGMA user_version = 4;
-        `);
+        await db.execAsync('DROP TRIGGER IF EXISTS visit_edited; PRAGMA user_version = 5;');
       });
     }
     return db;
