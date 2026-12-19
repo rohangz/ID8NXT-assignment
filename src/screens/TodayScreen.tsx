@@ -5,6 +5,7 @@ import { colors, radius, space, type } from '../design/theme';
 import { outcomes, type Visit } from '../features/visits/visit';
 import { loadVisits } from '../features/visits/visitsThunks';
 import { useAppDispatch, useAppSelector } from '../store/store';
+import { LocationPermission, type LocationAccess } from '../location/LocationPermission';
 import { ShopIllustration } from './ShopIllustration';
 
 function VisitCard({ visit }: { visit: Visit }) {
@@ -17,6 +18,11 @@ function VisitCard({ visit }: { visit: Visit }) {
         </Text>
       </View>
       {visit.note && <Text style={type.body}>{visit.note}</Text>}
+      <Text style={type.caption}>
+        {visit.latitude !== null && visit.longitude !== null
+          ? `Location · ${visit.latitude.toFixed(5)}, ${visit.longitude.toFixed(5)}`
+          : 'Location unavailable'}
+      </Text>
       <View style={styles.row}>
         <Text style={[type.caption, styles.name]}>{outcomes[visit.outcome]}</Text>
         <SyncBadge synced={visit.syncStatus === 'SYNCED'} failed={visit.syncStatus === 'FAILED'} />
@@ -25,7 +31,7 @@ function VisitCard({ visit }: { visit: Visit }) {
   );
 }
 
-export function TodayScreen({ onLog }: { onLog: () => void }) {
+export function TodayScreen({ onLog, permission }: { onLog: () => void; permission: LocationAccess }) {
   const [today, setToday] = useState(() => new Date());
   const dispatch = useAppDispatch();
   const { items, loadState } = useAppSelector(state => state.visits);
@@ -78,7 +84,9 @@ export function TodayScreen({ onLog }: { onLog: () => void }) {
         />
       )}
       <View style={styles.footer}>
-        <Button label="Log a visit" icon="plus" onPress={onLog} />
+        <LocationPermission permission={permission}>
+          <Button label="Log a visit" icon="plus" onPress={onLog} />
+        </LocationPermission>
       </View>
     </View>
   );
