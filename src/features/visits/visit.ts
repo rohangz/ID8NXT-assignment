@@ -25,5 +25,7 @@ export type Visit = {
   longitude: number | null;
   visitedAt: number;
   createdAt: number;
+  updatedAt: number;
+  syncedAt: number | null;
   syncStatus: 'PENDING' | 'SYNCED' | 'FAILED';
 };
