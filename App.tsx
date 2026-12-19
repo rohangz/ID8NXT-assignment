@@ -1,22 +1,21 @@
 import { StatusBar } from 'expo-status-bar';
-import { StyleSheet, Text, View } from 'react-native';
-import { BrandMark } from './src/design/components';
-import { colors, space, type } from './src/design/theme';
+import { useState } from 'react';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { colors } from './src/design/theme';
+import { LogVisitScreen } from './src/screens/LogVisitScreen';
+import { TodayScreen } from './src/screens/TodayScreen';
 
 export default function App() {
+  const [logging, setLogging] = useState(false);
+
   return (
-    <View style={styles.screen}>
+    <SafeAreaProvider>
       <StatusBar style="dark" />
-      <BrandMark size={80} />
-      <Text accessibilityRole="header" style={type.title}>Field Visits</Text>
-      <Text style={type.body}>A daily log for shop visits</Text>
-    </View>
+      <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
+        {logging
+          ? <LogVisitScreen onBack={() => setLogging(false)} />
+          : <TodayScreen onLog={() => setLogging(true)} />}
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  screen: {
-    flex: 1, alignItems: 'center', justifyContent: 'center',
-    gap: space.md, backgroundColor: colors.canvas,
-  },
-});
