@@ -66,11 +66,11 @@ export function Field({ label, ...input }: TextInputProps & { label: string }) {
   );
 }
 
-export function SyncBadge({ synced }: { synced: boolean }) {
+export function SyncBadge({ synced, failed }: { synced: boolean; failed?: boolean }) {
   const color = synced ? colors.primary : colors.pending;
   return (
     <View style={[styles.badge, { backgroundColor: synced ? colors.tint : colors.pendingTint }]}>
-      <Text style={[type.caption, { color }]}>{synced ? 'Synced' : 'Pending sync'}</Text>
+      <Text style={[type.caption, { color }]}>{synced ? 'Synced' : failed ? 'Needs attention' : 'Pending sync'}</Text>
     </View>
   );
 }
